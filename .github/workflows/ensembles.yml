@@ -1,0 +1,34 @@
+# Builds the GEFS and EPS maps after each run and publishes them with GitHub Pages.
+# Looks once an hour for a newly finished run of either model; most checks find nothing and stop in under a minute.
+name: Ensemble maps
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: ensembles, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt
+      # the runs already published (each deploy replaces the whole site, so the last few runs are carried along)
+      - uses: actions/cache/restore@v4
+        with: { path: out, key: 'maps-${{ github.run_id }}', restore-keys: maps- }
+      - id: build
+        run: python build.py --auto --out out
+      - if: steps.build.outputs.made != '0'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: out }
+      - if: steps.build.outputs.made != '0'
+        id: deploy
+        uses: actions/deploy-pages@v4
+      # saved only after a good deploy, so a failed one is simply redone next hour
+      - if: steps.build.outputs.made != '0'
+        uses: actions/cache/save@v4
+        with: { path: out, key: 'maps-${{ github.run_id }}' }
